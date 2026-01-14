@@ -20,6 +20,10 @@ public class DBConnection {
         properties.setProperty("user", "postgres");
         properties.setProperty("password", "");
         
+        properties.setProperty("escapeSyntaxCallMode", "callIfNoReturn");
+
+
+
         properties.setProperty("ssl", "true");
         properties.setProperty("sslmode", "require");
 

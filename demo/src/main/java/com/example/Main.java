@@ -1,7 +1,9 @@
 package com.example;
 
 import java.sql.Statement;
+import java.sql.Types;
 import java.nio.file.Paths;
+import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -25,13 +27,190 @@ public class Main {
         var conn = dbConnection.getConnection(); // получаем соединение к бд
         
         try{
+            //largeBatchInsertExample(conn);
+
+            //functionExample(conn);
+
+            getRefCursorFromFunctionExample(conn);
+            conn.close();
             
-            testFetchSize(conn, DEFAULT_FETCH_SIZE, "(1000 строк)");
-            testFetchSize(conn, SMALL_FETCH_SIZE, "(5000 строк)");
-            testFetchSize(conn, OPTIMAL_FETCH_SIZE, "(defualt value)");
         } catch (Exception e){
             System.err.println(e);
         }
+       
+    }
+
+    private static void getRefCursorFromFunctionExample(Connection conn) {
+        try{
+            
+            Statement stmt = conn.createStatement();
+            stmt.execute("CREATE OR REPLACE FUNCTION refcursorfunc() RETURNS refcursor AS '" +
+                " DECLARE " +
+                "    mycurs refcursor; " +
+                " BEGIN " +
+                "    OPEN mycurs FOR SELECT * FROM employees where id <= 10; " +
+                "    RETURN mycurs; " +
+                " END;' language plpgsql");
+            stmt.close();
+
+            
+            // Курсоры работают внутри транзакции
+            conn.setAutoCommit(false);
+
+            // Вызываем функцию
+            CallableStatement func = conn.prepareCall("{? = call refcursorfunc() }");
+            func.registerOutParameter(1, Types.OTHER);
+            func.execute();
+            ResultSet results = (ResultSet) func.getObject(1);
+            int rowsCounter = 0;
+            while (results.next()) {
+                System.out.println(results.getString("surname"));
+                rowsCounter++;
+            }
+            results.close();
+            func.close();
+
+            System.out.println("Обработано "+ rowsCounter + " строк");
+        }catch (SQLException e){
+            System.err.println("Ошибка: " + e.getMessage());
+        }
+    }
+
+
+    private static void cursorUsageExample(Connection conn) {
+        try{
+            conn.setAutoCommit(false);
+            Statement st = conn.createStatement();
+
+            // тут включается в работу курсор
+            st.setFetchSize(5000);
+
+            long timeStart = System.currentTimeMillis();
+
+            ResultSet rs = st.executeQuery("SELECT surname, email FROM employees");
+            int employee_count = 0;
+            while (rs.next()){
+                employee_count++;
+            }
+            rs.close();
+            long timeFinish = System.currentTimeMillis();
+            double duration  = timeFinish - timeStart;
+            System.out.printf("Было обработано %d строк за %.2f ms %n", employee_count, duration);
+
+
+            // Выключаем курсор
+            st.setFetchSize(0);
+            
+            // Закрываем statement 
+            st.close();
+
+        }catch (SQLException e){
+            System.err.println("Ошибка: " + e.getMessage());
+        }
+    }
+
+    private static void functionExample(Connection conn) {
+        try{
+            CallableStatement upperFunc = conn.prepareCall("{? = call upper( ? ) }");
+            upperFunc.registerOutParameter(1, Types.VARCHAR); // что функция возвращает
+            upperFunc.setString(2, "lowercase to uppercase"); // передаем параметр
+            upperFunc.execute(); // выполняем 
+            String upperCased = upperFunc.getString(1); // берем результат функции
+            upperFunc.close(); // освобождаем ресурсы
+
+            System.out.println(upperCased);
+        }catch (SQLException e){
+            System.err.println("Ошибка: " + e.getMessage());
+        }
+        
+
+    }
+
+    private static void setofFunc(Connection conn){
+
+        try {
+            Statement stmt = conn.createStatement();
+            stmt.execute("CREATE OR REPLACE FUNCTION setoffunc() RETURNS SETOF int AS " +
+                "' SELECT 1 UNION SELECT 2;' LANGUAGE sql");
+            ResultSet rs = stmt.executeQuery("SELECT * FROM setoffunc()");
+            while (rs.next()) {
+                System.out.println(rs.getInt("setoffunc"));
+            }
+            rs.close();
+            stmt.close();
+        } catch (SQLException e) {
+            System.err.println("Ошибка: " + e.getMessage());
+        }
+        
+    }
+   
+
+
+    private static void atomacityTest(Connection conn) {
+        String sql = "SELECT * FROM employees;";
+        String newSql = " UPDATE employees SET salary = 88888 WHERE id = 11;";
+
+        try (Statement stmt = conn.createStatement()){
+            conn.setAutoCommit(false);
+            stmt.executeQuery(sql);
+            stmt.executeUpdate(newSql);
+            System.out.println("Выполнено без коммита");
+            ResultSet rs = stmt.executeQuery("SELECT * FROM employees");
+            while (rs.next()){
+                System.out.println(rs.getString("surname") + " : " + rs.getInt("salary"));
+            }
+            conn.commit();
+
+            
+        }catch(Exception e){
+            System.err.println("Ошибка: " + e.getMessage());
+        }
+        
+
+
+    }
+
+    private static void consistencyTest(Connection conn) {
+
+        try (Statement stmt = conn.createStatement()){
+            conn.setAutoCommit(false);
+            stmt.executeQuery("UPDATE employees SET salary = -100 WHERE id=11");
+            System.out.println("Выполнено!");
+            ResultSet rs = stmt.executeQuery("SELECT * FROM employees");
+            while (rs.next()){
+                System.out.println(rs.getString("surname") + " : " + rs.getInt("salary"));
+            }
+            conn.commit();
+
+            
+        }catch(Exception e){
+            System.err.println("Ошибка: " + e.getMessage());
+        }
+        
+
+
+    }
+
+
+    private static void nonRepeatableReadTest(Connection conn) {
+
+        try (Statement stmt = conn.createStatement()){
+            conn.setAutoCommit(false);
+            stmt.executeQuery("UPDATE employees SET salary = 100 WHERE id=11");
+            System.out.println("Выполнено!");
+            ResultSet rs = stmt.executeQuery("SELECT * FROM employees");
+            while (rs.next()){
+                System.out.println(rs.getString("surname") + " : " + rs.getInt("salary"));
+            }
+            conn.commit();
+
+            
+        }catch(Exception e){
+            System.err.println("Ошибка: " + e.getMessage());
+        }
+        
+
+
     }
 
 
