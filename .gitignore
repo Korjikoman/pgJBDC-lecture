@@ -40,3 +40,7 @@ build/
 *.jks
 *.pfx
 *.env
+
+#odt files
+*.odt
+*.odt#

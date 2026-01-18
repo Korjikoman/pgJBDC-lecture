@@ -2,6 +2,7 @@ package com.example;
 
 import java.sql.Statement;
 import java.sql.Types;
+import java.io.FileInputStream;
 import java.nio.file.Paths;
 import java.sql.CallableStatement;
 import java.sql.Connection;
@@ -11,6 +12,7 @@ import java.sql.SQLException;
 import java.util.Random;
 
 import org.postgresql.PGConnection;
+import org.postgresql.copy.CopyManager;
 import org.postgresql.jdbc.PgStatement;
 
 public class Main {
@@ -27,17 +29,35 @@ public class Main {
         var conn = dbConnection.getConnection(); // получаем соединение к бд
         
         try{
-            //largeBatchInsertExample(conn);
-
-            //functionExample(conn);
-
-            getRefCursorFromFunctionExample(conn);
+            //copyInsertTest(conn);
+            largeBatchInsertExample(conn, 1000000);
             conn.close();
             
         } catch (Exception e){
             System.err.println(e);
         }
        
+    }
+
+    private static void copyInsertTest(Connection conn) {
+        try{
+            PGConnection pgConn = conn.unwrap(PGConnection.class);
+            CopyManager copyManager = pgConn.getCopyAPI();
+
+            long start = System.nanoTime(); 
+
+            try (FileInputStream in = new FileInputStream("/var/lib/postgresql/copy/employees.csv")){
+                long rows = copyManager.copyIn("COPY employees FROM STDIN WITH (FORMAT csv, HEADER true)", in);
+            }
+            long end = System.nanoTime();
+            double ms = (end - start) / 1_000_000.0;
+
+            System.out.println("COPY FROM STDIN time: " + ms + " ms");
+        } catch (Exception e){
+            System.err.println(e);
+        }
+        
+
     }
 
     private static void getRefCursorFromFunctionExample(Connection conn) {
@@ -314,10 +334,10 @@ public class Main {
 
 
 
-    private static void largeBatchInsertExample(Connection conn){
+    private static void largeBatchInsertExample(Connection conn, int batchSize){
         String sql = "INSERT INTO employees (surname, email, salary) VALUES (?, ?, ?)";
         
-        int batchSize = 1000000;
+      
         Random random = new Random();
        
 
